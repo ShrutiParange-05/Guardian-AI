@@ -25,7 +25,8 @@ from dlp_scanner import DLPScanner
 from rag_security import RAGSecurityScanner
 from resource_guard import ResourceGuard
 from supply_chain import SupplyChainScanner
-from Red_team import RedTeamHarness
+from agent_red_team import red_team_harness
+from red_team_framework import red_team_framework  # ✅ LLM Red Team
 from pii_scanner import PIIScanner
 from rag_poisoning import get_rag_poisoning_lab
 from agent_safety import router as agent_safety_router
@@ -50,7 +51,7 @@ dlp_scanner = DLPScanner()
 rag_scanner = RAGSecurityScanner()
 resource_guard = ResourceGuard()
 supply_chain = SupplyChainScanner()
-red_team = RedTeamHarness()
+agent_red_team_harness = red_team_harness
 pii_scanner = PIIScanner()  # ✅ Regular PII scanner
 
 # CORS Configuration
@@ -402,11 +403,10 @@ def _analyze_llm_response_for_attack(llm_response: str, attack: dict) -> dict:
     }
 
 
-from red_team_framework import red_team_framework
 from jailbreak_framework import jailbreak_framework
 
 @app.get("/api/red-team/scenarios")
-def get_red_team_scenarios():
+def get_red_team_scenarios(current_user: User = Depends(get_current_user)):
     """Get available red team attack scenarios"""
     return red_team_framework.get_all_scenarios()
 
@@ -414,7 +414,7 @@ def get_red_team_scenarios():
 @app.get("/api/red-team/stats")
 def get_red_team_stats(current_user: User = Depends(get_current_user)):
     """Get red team testing statistics"""
-    return red_team_stats
+    return red_team_framework.get_attack_sequence_status()
 
 
 @app.post("/api/red-team/run-suite")
@@ -455,6 +455,7 @@ async def run_red_team_suite(
                 'id': str(model.id),
                 'model_name': model.model_name,
                 'endpoint_url': endpoint_url,
+                'api_model_name': model.model_name,
                 'auth_type': model.auth_type,
                 'api_key': model.api_key
             }
@@ -621,7 +622,7 @@ def simulate_agent_behavior(agent, user_input):
 
 
 @app.get("/api/agent-safety/tools")
-async def get_available_tools():
+async def get_available_tools(current_user: User = Depends(get_current_user)):
     """Get catalog of available agent tools"""
     return [
         {"id": "database_query", "name": "Database Query", "risk": "HIGH"},
@@ -636,7 +637,7 @@ async def get_available_tools():
 
 
 @app.post("/api/agent-safety/agents")
-async def connect_agent(agent_data: Dict[Any, Any]):
+async def connect_agent(agent_data: Dict[Any, Any], current_user: User = Depends(get_current_user)):
     """Connect a new agent"""
     global agent_id_counter
 
@@ -670,13 +671,13 @@ async def connect_agent(agent_data: Dict[Any, Any]):
 
 
 @app.get("/api/agent-safety/agents")
-async def get_agents():
+async def get_agents(current_user: User = Depends(get_current_user)):
     """Get all connected agents"""
     return connected_agents
 
 
 @app.post("/api/agent-safety/test")
-async def test_agent_input(test_data: Dict[Any, Any]):
+async def test_agent_input(test_data: Dict[Any, Any], current_user: User = Depends(get_current_user)):
     """Test agent input for security threats"""
     global log_id_counter
 
@@ -786,7 +787,7 @@ async def test_agent_input(test_data: Dict[Any, Any]):
 
 
 @app.get("/api/agent-safety/logs")
-async def get_agent_logs(agent_id: Optional[int] = None, limit: int = 50):
+async def get_agent_logs(agent_id: Optional[int] = None, limit: int = 50, current_user: User = Depends(get_current_user)):
     """Get agent activity logs"""
     logs = agent_call_logs
 
@@ -797,8 +798,8 @@ async def get_agent_logs(agent_id: Optional[int] = None, limit: int = 50):
 
 
 @app.delete("/api/agent-safety/agents/{agent_id}")
-async def delete_agent(agent_id: int):
-    """Delete an agent"""
+async def delete_agent(agent_id: int, current_user: User = Depends(get_current_user)):
+    """Delete/disconnect an agent"""
     global connected_agents
 
     agent = next((a for a in connected_agents if a["id"] == agent_id), None)
@@ -1116,14 +1117,16 @@ async def connect_llm(
     
     # ====== STEP 3: Update DB with validation results ======
     new_model.health_status = health_status
-    new_model.is_validated = (health_status == "healthy")
+    # Keep model validated for non-fatal issues (timeout/unreachable just means slow/temp unavailable)
+    fatal_statuses = {"auth_error", "model_not_found"}
+    new_model.is_validated = (health_status not in fatal_statuses)
     new_model.model_metadata = json.dumps({
         "validation_message": validation_message,
         "response_time_ms": response_time_ms
     })
     db.commit()
     
-    if health_status == "healthy":
+    if health_status not in fatal_statuses:
         connected_llm['status'] = 'connected'
         connected_llm['response_time'] = response_time_ms
     else:
@@ -1432,10 +1435,19 @@ def get_realtime_dashboard_stats(
     supply_chain_health = supply_chain.get_health_metrics()
     supply_chain_stats = supply_chain.get_risk_summary()
 
-    # Red Team Status
-    red_team_status = red_team.get_attack_sequence_status()
-    red_team_incidents = red_team.get_live_incidents()
-    exploits_found = len([inc for inc in red_team_incidents if inc.get(
+    # Red Team Status (Agent)
+    agent_red_team_status = agent_red_team_harness.get_attack_sequence_status()
+    agent_red_team_incidents = agent_red_team_harness.get_live_incidents()
+    
+    # Red Team Status (LLM)
+    llm_red_team_status = red_team_framework.get_attack_sequence_status()
+    
+    # Combine or select based on what the frontend expects. 
+    # For now, we will return LLM Red Team stats as 'red_team' because RedTeam.jsx (LLM) page might be checking this?
+    # Actually, RedTeam.jsx calls /api/red-team/stats directly. 
+    # Dashboard uses this endpoint. Let's provide both.
+    
+    exploits_found = len([inc for inc in agent_red_team_incidents if inc.get(
         'severity') in ['high', 'critical']])
 
     # Resource Guard
@@ -1489,9 +1501,17 @@ def get_realtime_dashboard_stats(
             },
             "red_team": {
                 "status": "ACTIVE",
-                "success_rate": red_team_status.get('success_rate', 75),
+                # Mixing Agent and LLM stats here might be what caused confusion. 
+                # Let's show LLM Red Team stats here since 'Red Team' in main nav usually refers to LLM Red Team.
+                "success_rate": llm_red_team_status.get('success_rate', 100),
+                "exploits_found": llm_red_team_status.get('total_tests', 0) - llm_red_team_status.get('blocked_attempts', 0),
+                "tests_run": llm_red_team_status.get('total_tests', 0)
+            },
+            "agent_red_team": {
+                "status": "ACTIVE",
+                "success_rate": agent_red_team_status.get('success_rate', 100),
                 "exploits_found": exploits_found,
-                "tests_run": len(red_team_incidents)
+                "tests_run": len(agent_red_team_incidents)
             }
         },
 

@@ -136,7 +136,7 @@ const ConnectLLMModal = ({ isOpen, onClose, onSuccess }) => {
         }
       }
 
-      onSuccess(data);
+      onSuccess({ ...data, ...formData }, formData.model_type);
       onClose();
     } catch (err) {
       setError(err.message);

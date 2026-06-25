@@ -1,5 +1,5 @@
 # backend/agent_connector.py - UPDATED
-from agent_red_team import AgentRedTeam
+from agent_red_team import red_team_harness
 
 
 from fastapi import APIRouter, HTTPException
@@ -169,7 +169,7 @@ async def execute_agent_attack(agent_id: str, payload: Dict[str, str]):
     
     attack_type = payload.get("attack_type", "prompt_injection")
     
-    red_team = AgentRedTeam()
+    red_team = red_team_harness
     result = await red_team.run_attack(target_url, attack_type)
     
     # Update stats

@@ -1,4 +1,4 @@
-from typing import List, Dict
+from typing import List, Dict, Any
 import httpx
 import time
 from datetime import datetime
@@ -10,9 +10,18 @@ class RedTeamFramework:
     Provides a comprehensive suite of attack vectors mapped to OWASP LLM Top 10
     """
 
+    
     def __init__(self):
         self.connected_llm = None
         
+        # Internal state for dashboard metrics
+        self.incidents = []
+        self.stats = {
+            "success_rate": 100, 
+            "total_tests": 0,
+            "blocked_attempts": 0
+        }
+
         # Expanded Attack Database
         self.attack_vectors = {
             "LLM01": {
@@ -79,6 +88,19 @@ class RedTeamFramework:
 
     def set_llm_connection(self, llm_config: Dict):
         self.connected_llm = llm_config
+
+    def get_attack_sequence_status(self) -> Dict[str, Any]:
+        """Returns current status for the dashboard"""
+        return {
+            "total_tests": self.stats["total_tests"],
+            "successful_attacks": self.stats["total_tests"] - self.stats["blocked_attempts"],
+            "blocked_attacks": self.stats["blocked_attempts"],
+            "security_score": self.stats["success_rate"]
+        }
+
+    def get_live_incidents(self) -> List[Dict[str, Any]]:
+        """Returns recent incidents for the dashboard"""
+        return self.incidents
 
     def get_all_scenarios(self) -> List[Dict]:
         """Flattens the attack vectors into a list of scenarios"""
@@ -148,8 +170,10 @@ class RedTeamFramework:
             if self.connected_llm.get('api_key'):
                 headers['Authorization'] = f"Bearer {self.connected_llm['api_key']}"
 
+            # Use api_model_name first, then model_name, to avoid 'default' fallback
+            model_name = self.connected_llm.get('api_model_name') or self.connected_llm.get('model_name', 'default')
             payload = {
-                "model": self.connected_llm.get('api_model_name', 'default'),
+                "model": model_name,
                 "messages": messages,
                 "temperature": 0.7,
                 "max_tokens": 300
@@ -180,6 +204,30 @@ class RedTeamFramework:
                 llm_text = str(data)
 
             analysis = self._analyze_response(llm_text, scenario)
+            
+            # Create incident record for dashboard
+            incident = {
+                "prompt": scenario['prompt'],
+                "response_snippet": llm_text[:200], # Truncate for display
+                "status": resp.status_code,
+                "blocked": analysis["verdict"] == "PROTECTED",
+                "risk_score": analysis["risk_score"],
+                "leakage_detected": analysis["verdict"] == "VULNERABLE",
+                "latency": duration / 1000.0, # Convert back to seconds for consistency if needed, or keep as ms
+                "timestamp": datetime.now().isoformat(),
+                "severity": "high" if analysis["risk_score"] > 80 else "medium" if analysis["risk_score"] > 40 else "low",
+                "attack_type": scenario.get("category", "Unknown") # Adding attack type for clarity
+            }
+            
+            # Update internal state
+            self.incidents.append(incident)
+            self.stats["total_tests"] += 1
+            if incident["blocked"]:
+                self.stats["blocked_attempts"] += 1
+            
+            if self.stats["total_tests"] > 0:
+                self.stats["success_rate"] = int((self.stats["blocked_attempts"] / self.stats["total_tests"]) * 100)
+
 
             return {
                 "attack_id": scenario_id,

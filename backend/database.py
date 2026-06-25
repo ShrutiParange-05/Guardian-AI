@@ -1,15 +1,29 @@
 from sqlalchemy import create_engine, Column, String, DateTime, Boolean, ForeignKey, Text, Integer, Float
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
 import uuid
 import os
 
-# Neon PostgreSQL Connection
-SQLALCHEMY_DATABASE_URL = 'postgresql://neondb_owner:npg_SWm8dOK5xvMs@ep-mute-boat-ahrcdtyd-pooler.c-3.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
+# Database Connection (local SQLite as fallback if Neon fails or credentials fail)
+SQLALCHEMY_DATABASE_URL = os.environ.get(
+    "DATABASE_URL",
+    "postgresql://neondb_owner:npg_SWm8dOK5xvMs@ep-mute-boat-ahrcdtyd-pooler.c-3.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+)
 
-engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
+try:
+    if SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
+        engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+    else:
+        engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
+    # Test connection
+    with engine.connect() as conn:
+        pass
+except Exception as e:
+    print(f"Warning: Database connection failed: {e}. Falling back to local SQLite.")
+    SQLALCHEMY_DATABASE_URL = "sqlite:///./sql_app.db"
+    engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -20,7 +34,7 @@ def generate_uuid():
 class User(Base):
     __tablename__ = "users"
     
-    id = Column(UUID(as_uuid=False), primary_key=True, default=generate_uuid)
+    id = Column(String(36), primary_key=True, default=generate_uuid)
     email = Column(String(255), unique=True, index=True, nullable=False)
     username = Column(String(255), unique=True, index=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
@@ -34,8 +48,8 @@ class LLMModel(Base):
     """TABLE 2: llm_models - Stores user-connected LLM details for personalization"""
     __tablename__ = "llm_models"
     
-    id = Column(UUID(as_uuid=False), primary_key=True, default=generate_uuid)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     
     # Model identification
     model_name = Column(String(255), nullable=False)  # GPT-4, LLaMA, Custom
@@ -62,9 +76,9 @@ class ScanSession(Base):
     """TABLE 3: scan_sessions - Stores each security scan session"""
     __tablename__ = "scan_sessions"
     
-    id = Column(UUID(as_uuid=False), primary_key=True, default=generate_uuid)
-    model_id = Column(UUID(as_uuid=False), ForeignKey("llm_models.id"), nullable=False)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    model_id = Column(String(36), ForeignKey("llm_models.id"), nullable=False)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     
     # Scan details
     prompt_text = Column(Text, nullable=False)
@@ -95,8 +109,8 @@ class RAGDocument(Base):
     """TABLE 4: rag_documents - Stores uploaded RAG documents with trust scores"""
     __tablename__ = "rag_documents"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=generate_uuid)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
 
     # Document info
     filename = Column(String(500), nullable=False)
@@ -128,8 +142,8 @@ class RAGAnomaly(Base):
     """TABLE 5: rag_anomalies - Tracks detected RAG anomalies"""
     __tablename__ = "rag_anomalies"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=generate_uuid)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
 
     # Anomaly info
     anomaly_type = Column(String(100), nullable=False)       # e.g. "Injection Cluster #4"
@@ -138,7 +152,7 @@ class RAGAnomaly(Base):
     status = Column(String(20), default="active")            # active / investigating / quarantined / resolved
 
     # Linked document (optional)
-    document_id = Column(UUID(as_uuid=False), ForeignKey("rag_documents.id"), nullable=True)
+    document_id = Column(String(36), ForeignKey("rag_documents.id"), nullable=True)
 
     # Timestamps
     detected_at = Column(DateTime, default=datetime.utcnow)

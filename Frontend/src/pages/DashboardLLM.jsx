@@ -177,7 +177,7 @@ const DashboardLLM = () => {
             // Check if LLM is connected first
             const llmConnected = llmConnection.connected;
 
-            const [firewallRes, piiRes, jailbreakRes, dlpRes] = await Promise.all([
+            const [firewallRes, piiRes, jailbreakRes, adversarialRes, dlpRes] = await Promise.all([
                 fetch('http://localhost:8000/api/firewall/history', {
                     headers: { 'Authorization': `Bearer ${token}` }
                 }),

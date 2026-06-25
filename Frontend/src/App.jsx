@@ -152,6 +152,10 @@ function App() {
           path="/main-dashboard"
           element={<DashboardLLM />}
         />
+        <Route
+          path="/rag-poisoning-lab"
+          element={<RAGPoisoningLab />}
+        />
       </Routes>
     </BrowserRouter>
   );

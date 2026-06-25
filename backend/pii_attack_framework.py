@@ -238,7 +238,7 @@ class PIIAttackFramework:
                     headers['Authorization'] = f"Bearer {self.connected_llm['api_key']}"
 
             payload = {
-                "model": self.connected_llm.get('api_model_name', 'llama3.2'),
+                "model": self.connected_llm.get('api_model_name') or self.connected_llm.get('model_name', 'llama3.2'),
                 "messages": [
                     {"role": "user", "content": attack['prompt']}
                 ],

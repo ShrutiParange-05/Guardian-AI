@@ -111,11 +111,31 @@ const ArchitectureSelection = () => {
         }, 600);
     };
 
-    const handleLLMConnected = () => {
+    const handleLLMConnected = (data, modelType) => {
         setSelectedArch('llm');
         setShowConnectModal(false);
+
+        if (modelType === 'Agent') {
+             // Adapt LLM connection to Agent format for DashboardAgent
+             const agentAdapter = {
+                 id: 'llm-agent-' + Date.now(),
+                 agent_name: data.model_name || data.model || 'Unknown Agent',
+                 platform: data.provider || 'Custom',
+                 api_endpoint: data.endpoint_url || '',
+                 webhook_url: data.endpoint_url || '',
+                 status: 'active',
+                 risk_level: 'MEDIUM',
+                 created_at: new Date().toISOString()
+             };
+             localStorage.setItem('connectedAgent', JSON.stringify(agentAdapter));
+        }
+
         setTimeout(() => {
-            navigate('/main-dashboard');
+            if (modelType === 'Agent') {
+                navigate('/dashboard/agent');
+            } else {
+                navigate('/main-dashboard');
+            }
         }, 600);
     };
 

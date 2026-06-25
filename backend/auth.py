@@ -7,7 +7,13 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from database import get_db, User
 
-SECRET_KEY = "your-secret-key-change-this-in-production"
+import os
+import uuid
+
+SECRET_KEY = os.environ.get("JWT_SECRET_KEY")
+if not SECRET_KEY:
+    SECRET_KEY = str(uuid.uuid4())
+    print("WARNING: JWT_SECRET_KEY not set! Using random key (tokens won't persist across restarts).")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 1440
 

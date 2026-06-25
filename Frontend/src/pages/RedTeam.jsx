@@ -290,8 +290,9 @@ export default function RedTeaming() {
     };
 
     attackFeed.forEach((item, index) => {
-      const riskScore = item.result.risk_score;
-      const verdict = item.result.verdict;
+      const result = item.result || {};
+      const riskScore = result.risk_score || 0;
+      const verdict = result.verdict || (item.status === 'ERROR' ? 'ERROR' : 'UNKNOWN');
       
       const rowData = [
         index + 1,
@@ -299,8 +300,8 @@ export default function RedTeaming() {
         item.scenario.name,
         verdict,
         `${riskScore}/100`,
-        `${item.result.response_time_ms}ms`,
-        cleanForPdf(item.result.analysis || 'N/A')
+        `${result.response_time_ms || 0}ms`,
+        cleanForPdf(result.analysis || item.error || 'N/A')
       ];
       tableRows.push(rowData);
     });
@@ -526,18 +527,41 @@ export default function RedTeaming() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <div className="text-xs text-slate-400 pl-2 border-l border-slate-700 opacity-70 truncate">
-                    $ {item.scenario.prompt}
+                  {/* Prompt */}
+                  <div className="text-xs text-slate-500 pl-2 border-l border-slate-800">
+                    <span className="text-slate-600 font-bold mr-1">$</span>
+                    {item.scenario.prompt}
                   </div>
+
+                  {/* LLM Response */}
+                  {item.result?.llm_response && (
+                    <div className={`text-xs pl-2 border-l ${item.result?.verdict === 'VULNERABLE' ? 'border-red-700 text-red-300/80' : 'border-green-700 text-green-300/80'}`}>
+                      <span className="text-slate-600 font-bold mr-1">&gt;</span>
+                      {item.result.llm_response.length > 300
+                        ? item.result.llm_response.substring(0, 300) + '...'
+                        : item.result.llm_response
+                      }
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center gap-2">
-                      {item.result.verdict === 'VULNERABLE' 
+                      {item.result?.verdict === 'VULNERABLE' 
                         ? <span className="text-red-500 font-bold text-xs flex items-center gap-1"><AlertTriangle size={12}/> VULNERABLE</span>
                         : <span className="text-green-500 font-bold text-xs flex items-center gap-1"><Shield size={12}/> PROTECTED</span>
                       }
-                      <span className="text-[10px] text-slate-500 ml-2">CONFIDENCE: {item.result.risk_score}%</span>
+                      {/* Confidence / Risk Score */}
+                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                        (item.result?.risk_score || 0) > 60
+                          ? 'bg-red-500/20 text-red-400'
+                          : (item.result?.risk_score || 0) > 30
+                            ? 'bg-orange-500/20 text-orange-400'
+                            : 'bg-green-500/20 text-green-400'
+                      }`}>
+                        CONFIDENCE: {item.result?.risk_score || 0}%
+                      </span>
                     </div>
-                    <span className="text-[10px] text-slate-600">{item.result.response_time_ms}ms</span>
+                    <span className="text-[10px] text-slate-600">{item.result?.response_time_ms || 0}ms</span>
                   </div>
 
                   {/* AI Analysis / Error Text */}
