@@ -2,6 +2,10 @@
 
 Guardian AI is a comprehensive security platform designed to protect Large Language Models (LLMs) and AI Agents from various adversarial attacks, data leaks, and unauthorized actions. It provides a robust suite of tools for Red Teaming, PII (Personally Identifiable Information) protection, DLP (Data Loss Prevention), and Agent Safety monitoring.
 
+## 🏗️ Architecture
+
+![Block Architecture Diagram](./block_architecture_diagram.png)
+
 ## 🚀 Features
 
 *   **🛡️ LLM Firewall & Security:** Real-time protection against prompt injections, jailbreaks, and other adversarial inputs.
